@@ -1,0 +1,24 @@
+# 抓取过程的状态文件，跟内容无关
+源状态.json
+见过.json
+在忙什么.json
+
+# 本机的调度与「挑」脚本（挑要调模型接口，别人跑不了）
+每天.mjs
+挑.mjs
+认活.mjs
+量词.mjs
+同一条.mjs
+月索引.mjs
+
+# 工作笔记
+今晚.md
+分档.md
+删源记录.md
+跨天去重.md
+接下来.md
+
+# 系统文件
+.DS_Store
+Thumbs.db
+node_modules/
