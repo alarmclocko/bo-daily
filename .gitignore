@@ -26,3 +26,9 @@
 .DS_Store
 Thumbs.db
 node_modules/
+
+# 推送令牌（2026-12-08 加）——绝不能进仓库
+.deploy-token
+docs/_desc.json
+# 调度层，依赖本地路径和在场.md，别人 clone 下来跑不起来
+发布.mjs
