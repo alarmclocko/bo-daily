@@ -110,6 +110,43 @@ function stripTags(s) {
   return t.replace(/\s+/g, ' ').trim();
 }
 
+// ---------- Hacker News（firebase API，不走 RSS）----------
+// 2026-12-09 加：hnrss.org 与 news.ycombinator.com/rss 连续两天 20 秒超时，
+// 而 firebase 的 topstories / item 接口都在 1 秒内 200。
+// 拿法：先取前 30 个 id，再并发 8 路挨个取详情，映射成和 parseFeed 一样的
+// { title, link, date, desc }，后面打分的代码一个字都不用改。
+async function parseHnTop(jsonText) {
+  let ids = [];
+  try { ids = JSON.parse(jsonText); } catch { return []; }
+  if (!Array.isArray(ids)) return [];
+  const out = [];
+  const top = ids.slice(0, 30);
+  const CONC = 8;
+  for (let i = 0; i < top.length; i += CONC) {
+    const batch = top.slice(i, i + CONC);
+    const got = await Promise.all(
+      batch.map(async (id) => {
+        try {
+          const t = await fetchText('https://hacker-news.firebaseio.com/v0/item/' + id + '.json');
+          const it = JSON.parse(t);
+          if (!it || it.type !== 'story' || !it.title) return null;
+          return {
+            title: it.title,
+            link: it.url || 'https://news.ycombinator.com/item?id=' + it.id,
+            date: it.time ? new Date(it.time * 1000) : null,
+            desc: '',
+            hnScore: it.score || 0,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const x of got) if (x) out.push(x);
+  }
+  return out;
+}
+
 // ---------- RSS 2.0 / Atom ----------
 function parseFeed(xml) {
   const out = [];
@@ -408,6 +445,7 @@ async function main() {
       let items;
       if (src.type === 'json') items = parseJsonFeed(txt);
       else if (src.type === 'html') items = parseHtmlLinks(txt, src.url);
+      else if (src.type === 'hn') items = await parseHnTop(txt); // Hacker News 走官方 API
       else items = parseFeed(txt); // 默认当 rss/atom
       // 每个源用自己的节奏算窗口：--days 是下限，源配置里的 everyDays 是它的呼吸。
       // 2026-12-06 实测：GitHub Blog 抓到 10 条但最新是 12-02、阮一峰 3 条最新 12-04，
@@ -619,18 +657,29 @@ async function main() {
   // 单源配额：一个站最多占 hot 的 3 条。否则 InfoQ 一次进来 12 条全 38 分，
   // 整页就成它一家的目录了——不是那些条不重要，是要紧的东西得排在有位置的地方。
   const PER_SRC_HOT = 3;
+  // 「扫一眼」也要有上限。2026-12-08 实测：arXiv 两个源一次各吐 40 条，
+  // 51 条全落在 28–31 这一档——扫一眼 68 条里它一家占 75%。
+  // 不是那些论文不重要，是「扫一眼」本身也是个位置；位置满了就是满了，
+  // 跟该看的那 3 条一样，多出来的进压下去，报告里照样数得到。
+  const PER_SRC_WARM = 6;
   const perSrc = new Map();
+  const perSrcWarm = new Map();
   const hot = [], warm = [], rest = [];
   // 用 kept，不是 uniq：跨天重复的已经被摘出去了
   for (const it of kept) {
     const n = perSrc.get(it.src) || 0;
     if (it.score >= LINE && n < PER_SRC_HOT) {
       hot.push(it); perSrc.set(it.src, n + 1);
-    } else if (it.score >= WARM) {
-      warm.push(it);
-    } else {
-      rest.push(it);
+      continue;
     }
+    if (it.score >= WARM) {
+      const w = perSrcWarm.get(it.src) || 0;
+      if (w < PER_SRC_WARM) {
+        warm.push(it); perSrcWarm.set(it.src, w + 1);
+        continue;
+      }
+    }
+    rest.push(it);
   }
 
   const block = (it, i) => {
@@ -702,6 +751,11 @@ async function main() {
     for (const it of rest.slice(0, 40)) {
       L.push(`- [${it.score}] ${it.title.slice(0, 70)} — ${it.src}`);
     }
+    // 2026-12-08 加：原来列满 40 条就断了，剩下多少条不写。
+    // 那天给「扫一眼」加单源配额之后，压下去的从 43 条涨到 90 条——
+    // 配额把东西从正文挪走，报告里却连「挪走了多少」都不说，那配额就成了黑洞。
+    // 只报告不列全，跟上面「前几天报过」那节一个待遇。
+    if (rest.length > 40) L.push(`- ……还有 ${rest.length - 40} 条没列（分数更低）`);
     L.push('');
   }
 

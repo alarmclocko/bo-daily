@@ -32,3 +32,4 @@ node_modules/
 docs/_desc.json
 # 调度层，依赖本地路径和在场.md，别人 clone 下来跑不起来
 发布.mjs
+落地记录.md

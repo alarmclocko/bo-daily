@@ -15,8 +15,8 @@
   "sources": [
     {
       "name": "Hacker News 头条",
-      "url": "https://hnrss.org/frontpage",
-      "type": "rss",
+      "url": "https://hacker-news.firebaseio.com/v0/topstories.json",
+      "type": "hn",
       "weight": 8,
       "keys": [
         "AI",
