@@ -27,6 +27,7 @@ try {
   if (Array.isArray(cfg.sources)) N_SRC = cfg.sources.length;
 } catch { /* 读不到就退成「若干」，不因为页脚一句话让整页炸掉 */ }
 const SRC = join(HERE, '..', '每天');
+const READ = join(HERE, '..', '读');
 
 // ── 参数 ────────────────────────────────────────────────
 const argv = process.argv.slice(2);
@@ -61,7 +62,10 @@ function inline(s) {
 //   详情条：### 1. 标题  +  - 来源｜HH:MM｜分 XX｜命中：…  +  - URL  +  - 摘要
 //   单行条：- **[35]** 标题 — 来源
 function parseDay(md) {
-  const lines = md.replace(/\r/g, '').split('\n');
+  // 换行归一：2026-12-08/09 两份日报是纯 CR（只 \r、一个 \n 都没有），
+  // 原来这里写的是 md.replace(/\r/g,'')——把 CR 删了，整份挤成一行，
+  // 结果那两天网页上一个 section 都解析不出来。必须换成 \n，不是删掉。
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const day = { title: '', meta: '', intro: [], sections: [] };
   let cur = null; // 当前 section
   let card = null; // 当前 card
@@ -292,7 +296,62 @@ ul.flats li.low .sc{color:var(--cold)}
 footer{margin-top:60px;padding-top:16px;border-top:1px solid var(--line);
   color:var(--dim);font-size:12.5px}
 footer a{color:var(--dim)}
+.sec.read{margin-top:44px;border-top:2px solid var(--line);padding-top:22px}
+.sec.read h2{font-size:15px;letter-spacing:.18em}
+.sec.read .readpart{margin:0 0 26px}
+.sec.read .readpart:last-child{margin-bottom:0}
+.sec.read .readlabel{font-size:11.5px;letter-spacing:.14em;color:var(--dim);
+  text-transform:uppercase;margin:0 0 10px;padding-left:2px}
+.sec.read h3{font-size:16px;margin:22px 0 8px}
+.sec.read h4{font-size:14.5px;margin:20px 0 6px;color:var(--warm)}
+.sec.read p{margin:0 0 10px;line-height:1.75}
+.sec.read ul{margin:0 0 12px;padding-left:20px}
+.sec.read li{margin:0 0 6px;line-height:1.7}
+.sec.read blockquote{margin:0 0 10px;padding:6px 0 6px 14px;border-left:3px solid var(--line);
+  color:var(--dim);font-size:13.5px;line-height:1.75}
+.sec.read hr{border:0;border-top:1px dashed var(--line);margin:18px 0}
 `;
+
+// ── 读：我自己读出来的那一段 ─────────────────────────────
+// 2026-12-09 加的。老大说「爬虫是给你读的」，那天才发现前四天我只看表头数字。
+// 读/<日期>.md 是我读完后写的手记，读/<日期>.骨架.md 是 共振.mjs 找的线索。
+// 两个都没有就不出这一节——不占位，不写「暂无」。
+function mdLite(md) {
+  const lines = md.replace(/\r+/g, '\n').split('\n');
+  const out = [];
+  let list = null;
+  let quote = null;
+  const flush = () => {
+    if (list) { out.push('<ul>' + list.join('') + '</ul>'); list = null; }
+    if (quote) { out.push('<blockquote>' + quote.join('<br>') + '</blockquote>'); quote = null; }
+  };
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t) { flush(); continue; }
+    if (/^-{3,}$/.test(t)) { flush(); out.push('<hr>'); continue; }
+    let m;
+    if ((m = t.match(/^#{3,}\s+(.*)$/))) { flush(); out.push('<h4>' + inline(m[1]) + '</h4>'); continue; }
+    if ((m = t.match(/^#{1,2}\s+(.*)$/))) { flush(); out.push('<h3>' + inline(m[1]) + '</h3>'); continue; }
+    if ((m = t.match(/^>\s?(.*)$/))) { if (list) { out.push('<ul>' + list.join('') + '</ul>'); list = null; } (quote ||= []).push(inline(m[1])); continue; }
+    if ((m = t.match(/^[-*]\s+(.*)$/))) { if (quote) { out.push('<blockquote>' + quote.join('<br>') + '</blockquote>'); quote = null; } (list ||= []).push('<li>' + inline(m[1]) + '</li>'); continue; }
+    flush();
+    out.push('<p>' + inline(t) + '</p>');
+  }
+  flush();
+  return out.join('\n');
+}
+
+function renderRead(date) {
+  const mine = join(READ, date + '.md');
+  const bone = join(READ, date + '.骨架.md');
+  const has1 = existsSync(mine);
+  const has2 = existsSync(bone);
+  if (!has1 && !has2) return '';
+  const parts = [];
+  if (has2) parts.push('<div class="readpart"><div class="readlabel">骨架 · 线索，不是结论</div>' + mdLite(readFileSync(bone, 'utf8')) + '</div>');
+  if (has1) parts.push('<div class="readpart"><div class="readlabel">我读出来的</div>' + mdLite(readFileSync(mine, 'utf8')) + '</div>');
+  return '<section class="sec read">\n  <h2>读</h2>\n  ' + parts.join('\n  ') + '\n</section>';
+}
 
 function shell({ title, body, updated }) {
   return `<!doctype html>
@@ -323,7 +382,8 @@ function renderDay(day, date, days, updated) {
   <nav class="days">${nav}</nav>
 </header>
 <div class="intro">${intro}</div>
-${secs}`;
+${secs}
+${renderRead(date)}`;
   return shell({ title: day.title || date, body, updated });
 }
 
